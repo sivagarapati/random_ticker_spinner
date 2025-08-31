@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Random US Stock Ticker Spinner</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        background: #f0f2f5;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 20px;
+      }
+      .container {
+        background: #fff;
+        padding: 30px;
+        border-radius: 10px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        max-width: 900px;
+        width: 100%;
+      }
+      h1 {
+        margin-bottom: 10px;
+      }
+      #sectorFilter {
+        padding: 8px 12px;
+        margin-bottom: 20px;
+        border-radius: 5px;
+        border: 1px solid #ccc;
+      }
+      #tickerDisplay {
+        font-size: 3rem;
+        margin: 30px 0;
+        color: #333;
+      }
+      .spin-button {
+        padding: 12px 24px;
+        font-size: 1.1rem;
+        background: #28a745;
+        color: #fff;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+      .spin-button:disabled {
+        background: #6c757d;
+      }
+      .history-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 25px;
+        background: #f8f9fa;
+      }
+      .history-table th {
+        background: #667eea;
+        color: #fff;
+        padding: 8px;
+      }
+      .history-table td {
+        padding: 8px;
+        border-bottom: 1px solid #eee;
+      }
+      .history-table tr:last-child td {
+        border-bottom: none;
+      }
+      .ticker-cell {
+        font-family: "Courier New", monospace;
+        font-weight: bold;
+        color: #2c3e50;
+      }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🎲 Stock Ticker Spinner</h1>
+      <select id="sectorFilter">
+        <option value="all">All Sectors</option>
+      </select>
+      <div id="tickerDisplay">Loading&#8230;</div>
+      <button id="spinBtn" class="spin-button" disabled>Spin</button>
+      <table class="history-table" id="historyTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Time</th>
+            <th>Ticker</th>
+            <th>Company</th>
+            <th>Sector</th>
+            <th>Exchange</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody"></tbody>
+      </table>
+    </div>
+    <script>
+      let tickerDatabase = {},
+        allTickers = [],
+        recentSelections = [],
+        selectionHistory = [],
+        selectionCount = 0;
+      function getTime() {
+        return new Date().toLocaleTimeString();
+      }
+      function loadTickersFromCSV(csvFile) {
+        return new Promise((resolve, reject) => {
+          Papa.parse(csvFile, {
+            download: true,
+            header: true,
+            skipEmptyLines: true,
+            complete: function (results) {
+              tickerDatabase = {};
+              results.data.forEach((row) => {
+                tickerDatabase[row.ticker] = {
+                  ticker: row.ticker,
+                  company_name: row.company_name,
+                  sector: row.sector,
+                  industry: row.industry,
+                  exchange: row.exchange,
+                };
+              });
+              allTickers = Object.keys(tickerDatabase);
+              resolve();
+            },
+            error: reject,
+          });
+        });
+      }
+
+      function getFilteredTickers() {
+        const sector = document.getElementById("sectorFilter").value;
+        return sector === "all"
+          ? allTickers
+          : allTickers.filter((t) => tickerDatabase[t].sector === sector);
+      }
+
+      function getSmartRandomTicker() {
+        const filteredTickers = getFilteredTickers();
+        const available = filteredTickers.filter(
+          (t) => !recentSelections.includes(t)
+        );
+        if (!available.length) {
+          recentSelections = recentSelections.slice(-3);
+          const newAvailable = filteredTickers.filter(
+            (t) => !recentSelections.includes(t)
+          );
+          if (!newAvailable.length)
+            return filteredTickers[
+              Math.floor(Math.random() * filteredTickers.length)
+            ];
+          return newAvailable[Math.floor(Math.random() * newAvailable.length)];
+        }
+        return available[Math.floor(Math.random() * available.length)];
+      }
+      function updateRecentSelections(ticker) {
+        recentSelections.push(ticker);
+        if (recentSelections.length > 10) recentSelections.shift();
+      }
+      function addToHistory(ticker) {
+        selectionCount++;
+        const info = tickerDatabase[ticker];
+        selectionHistory.unshift({
+          number: selectionCount,
+          time: getTime(),
+          ticker: ticker,
+          company_name: info.company_name,
+          sector: info.sector,
+          exchange: info.exchange,
+        });
+        if (selectionHistory.length > 20) selectionHistory.pop();
+        updateHistoryTable();
+      }
+      function updateHistoryTable() {
+        const tbody = document.getElementById("historyBody");
+        if (!selectionHistory.length) {
+          tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#666;">No selections yet.</td></tr>`;
+        } else {
+          tbody.innerHTML = selectionHistory
+            .map(
+              (entry) =>
+                `<tr>
+        <td>${entry.number}</td>
+        <td>${entry.time}</td>
+        <td class="ticker-cell">${entry.ticker}</td>
+        <td>${entry.company_name}</td>
+        <td>${entry.sector}</td>
+        <td>${entry.exchange}</td>
+      </tr>`
+            )
+            .join("");
+        }
+      }
+
+      window.addEventListener("load", async function () {
+        await loadTickersFromCSV("complete_6062_tickers_spinner.csv");
+        // Count tickers per sector
+        const sectorCounts = {};
+        allTickers.forEach((t) => {
+          const s = tickerDatabase[t].sector;
+          sectorCounts[s] = (sectorCounts[s] || 0) + 1;
+        });
+        // Sort sectors
+        const sectors = Object.keys(sectorCounts).sort();
+        const select = document.getElementById("sectorFilter");
+        select.innerHTML =
+          '<option value="all">All Sectors (' +
+          allTickers.length +
+          ")</option>";
+        sectors.forEach((s) => {
+          const count = sectorCounts[s];
+          const opt = document.createElement("option");
+          opt.value = s;
+          opt.textContent = `${s} (${count})`;
+          select.appendChild(opt);
+        });
+        updateHistoryTable();
+        document.getElementById("spinBtn").disabled = false;
+        document.getElementById("tickerDisplay").textContent = "Ready to Spin!";
+      });
+
+      document.getElementById("spinBtn").addEventListener("click", () => {
+        const pool = getFilteredTickers();
+        if (!pool.length) {
+          alert("No tickers in this sector");
+          return;
+        }
+        const randomTicker = getSmartRandomTicker();
+        document.getElementById("tickerDisplay").textContent = randomTicker;
+        updateRecentSelections(randomTicker);
+        addToHistory(randomTicker);
+      });
+      document.getElementById("sectorFilter").addEventListener("change", () => {
+        recentSelections = [];
+        updateHistoryTable();
+        document.getElementById("tickerDisplay").textContent = "Ready to Spin!";
+      });
+    </script>
+  </body>
+</html>
